@@ -4,7 +4,7 @@
 
 Règles communes : dossier `~/Brain/SOCLE` (dans la boîte : `/brain/socle`). **Avant de répondre à une question de méthode (choix de modèle, agents, git, tests, sécurité, dépendances), lire `index.md` du SOCLE puis le fichier de `regles/` du thème : ces règles priment sur ta connaissance générale.** Celui-ci ne garde que ce qui est propre au projet ; en cas de conflit, la règle la plus prudente l'emporte.
 
-**Pour toute page du Brain (chercher, situer, renommer, déplacer, contrôler les liens), utilise `obsidian-cli` avec `vault=<coffre>` (dans la boîte : `vault=brain`, chemins `perso/…` et `socle/…`), jamais `mv` ni `rm` + `sed`.**
+**Toute écriture dans le Brain (créer, remplacer, ajouter, propriétés, renommer, déplacer, supprimer) et toute recherche ou contrôle de liens passent par `obsidian-cli` avec `vault=<coffre>` (dans la boîte : `vault=brain`, chemins `perso/…` et `socle/…`) : jamais Write, Edit, `sed`, `printf`, `mv` ou `rm` sur une page du Brain. Seules exceptions : un texte de plus de 4 Ko ou avec un backslash (écrire le fichier, puis le relire avec `obsidian-cli read`), ou `obsidian-cli` indisponible (le dire au superviseur avant d'écrire autrement).**
 
 Plugin Obsidian **Pronote Dashboard**, pour un usage familial : il lit Pronote (compte élève ou parent, connexion par QR code) et affiche devoirs, emploi du temps, cahier de texte, ressources, messages, notes et compétences ; il peut écrire les séances en notes Markdown. TypeScript 6 compilé par esbuild en un seul `main.js`. Embarqués : `@blockshub/pawnote-lts` (GPL-3.0, bibliothèque non officielle) et `jsqr` (Apache-2.0). Aucun serveur, aucune télémétrie. Mobile compris, Obsidian 1.13.0 minimum. Licence GPL-3.0-or-later.
 
