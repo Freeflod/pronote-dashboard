@@ -206,14 +206,16 @@ function toHomework(a: Assignment, extraFiles: AttachmentDTO[] = []): HomeworkDT
  * Pronote range souvent les fichiers d'un devoir dans la séance du cahier de texte qui le porte (`resourceID`),
  * pas dans le devoir : on les rattache au devoir. Une séance illisible n'enlève rien (le devoir reste affiché).
  */
-async function toHomeworkWithLessonFiles(session: SessionHandle, list: Assignment[]): Promise<HomeworkDTO[]> {
+async function toHomeworkWithLessonFiles(session: SessionHandle, list: Assignment[], warnings?: string[]): Promise<HomeworkDTO[]> {
 	const files = new Map<string, AttachmentDTO[]>();
 	for (const id of new Set(list.map((a) => a.resourceID).filter((x): x is string => !!x))) {
 		try {
 			const r = await resource(session, id);
 			files.set(id, r.contents.flatMap((c) => c.files.map(toAttachment)));
-		} catch {
-			// séance indisponible : on garde les pièces du devoir seules
+		} catch (e) {
+			// séance illisible : on garde les pièces du devoir seules et on s'arrête (inutile d'insister)
+			warnings?.push(`Fichiers des séances indisponibles : ${(e as Error).message}`);
+			break;
 		}
 	}
 	return list.map((a) => toHomework(a, a.resourceID ? files.get(a.resourceID) : undefined));
@@ -516,6 +518,7 @@ export class PronoteClient {
 				list
 					.filter((a) => !a.done || a.deadline.getTime() >= today)
 					.sort((a, b) => a.deadline.getTime() - b.deadline.getTime()),
+				warnings,
 			);
 		} catch (e) {
 			warnings.push(`Devoirs indisponibles : ${(e as Error).message}`);
