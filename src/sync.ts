@@ -86,11 +86,17 @@ async function downloadInto(
 	subject: string,
 	day: string,
 	file: AttachmentDTO,
-	counter: { files: number },
+	counter: { files: number; done: Map<string, TFile> },
 ): Promise<TFile | null> {
+	const same = `${file.name}|${file.url}`;
+	const already = counter.done.get(same);
+	if (already) return already; // même fichier porté par plusieurs devoirs ou par la séance : une seule copie
 	const key = fileKey(a, ownerId, file.name);
 	const known = lookupFile(app, data, key, file.name);
-	if (known) return known;
+	if (known) {
+		counter.done.set(same, known);
+		return known;
+	}
 	if (!data.downloadFiles) return null;
 	try {
 		const res = await requestUrl({ url: file.url, throw: false });
@@ -100,6 +106,7 @@ async function downloadInto(
 		const path = uniquePath(app, `${dir}/${day} ${sanitizeFileName(file.name)}`);
 		const created = await app.vault.createBinary(path, res.arrayBuffer);
 		data.fileIndex[key] = created.path;
+		counter.done.set(same, created);
 		counter.files++;
 		return created;
 	} catch {
@@ -171,7 +178,7 @@ export async function syncAccount(
 	const eleve = a.name || friendlyName(snap.studentName);
 	const eleveTag = slugTag(eleve);
 	const index = indexNotes(app);
-	const counter = { files: 0 };
+	const counter = { files: 0, done: new Map<string, TFile>() };
 	let notes = 0;
 
 	const writeGenerated = async (

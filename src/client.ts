@@ -13,6 +13,7 @@ import {
 	loginCredentials,
 	loginQrCode,
 	loginToken,
+	resource,
 	resourcesFromWeek,
 	timetableFromIntervals,
 	translateToWeekNumber,
@@ -26,6 +27,7 @@ import {
 	type SessionHandle,
 	type SubjectAverages,
 } from "@blockshub/pawnote-lts";
+import { mergeAttachments } from "./merge-files.ts";
 import { photosFromResponse, studentPhotos, type PhotoCapture, type StudentPhoto } from "./avatar.ts";
 import { pickPeriod } from "./periods";
 import type {
@@ -185,7 +187,9 @@ export interface TimetableEntryDTO {
 	status?: string;
 }
 
-function toHomework(a: Awaited<ReturnType<typeof assignmentsFromWeek>>[number]): HomeworkDTO {
+type Assignment = Awaited<ReturnType<typeof assignmentsFromWeek>>[number];
+
+function toHomework(a: Assignment, extraFiles: AttachmentDTO[] = []): HomeworkDTO {
 	return {
 		id: a.id,
 		subject: a.subject.name,
@@ -194,8 +198,27 @@ function toHomework(a: Awaited<ReturnType<typeof assignmentsFromWeek>>[number]):
 		deadline: a.deadline.toISOString(),
 		done: a.done,
 		length: a.length,
-		attachments: a.attachments.map(toAttachment),
+		attachments: mergeAttachments(a.attachments.map(toAttachment), extraFiles),
 	};
+}
+
+/**
+ * Pronote range souvent les fichiers d'un devoir dans la séance du cahier de texte qui le porte (`resourceID`),
+ * pas dans le devoir : on les rattache au devoir. Une séance illisible n'enlève rien (le devoir reste affiché).
+ */
+async function toHomeworkWithLessonFiles(session: SessionHandle, list: Assignment[], warnings?: string[]): Promise<HomeworkDTO[]> {
+	const files = new Map<string, AttachmentDTO[]>();
+	for (const id of new Set(list.map((a) => a.resourceID).filter((x): x is string => !!x))) {
+		try {
+			const r = await resource(session, id);
+			files.set(id, r.contents.flatMap((c) => c.files.map(toAttachment)));
+		} catch (e) {
+			// séance illisible : on garde les pièces du devoir seules et on s'arrête (inutile d'insister)
+			warnings?.push(`Fichiers des séances indisponibles : ${(e as Error).message}`);
+			break;
+		}
+	}
+	return list.map((a) => toHomework(a, a.resourceID ? files.get(a.resourceID) : undefined));
 }
 
 function toLesson(r: Awaited<ReturnType<typeof resourcesFromWeek>>[number]): LessonDTO {
@@ -345,9 +368,7 @@ export class PronoteClient {
 	async fetchHomework(session: SessionHandle, weeksAhead: number): Promise<HomeworkDTO[]> {
 		const week = translateToWeekNumber(new Date(), session.instance.firstMonday);
 		const list = await assignmentsFromWeek(session, week, week + weeksAhead);
-		return list
-			.sort((a, b) => a.deadline.getTime() - b.deadline.getTime())
-			.map(toHomework);
+		return toHomeworkWithLessonFiles(session, list.sort((a, b) => a.deadline.getTime() - b.deadline.getTime()));
 	}
 
 	/** Emploi du temps entre deux dates (toutes classes : leçon, activité, retenue). */
@@ -492,10 +513,13 @@ export class PronoteClient {
 		if (s.sections.homework) try {
 			const list = await assignmentsFromWeek(session, week, week + s.weeksAhead);
 			const today = startOfToday().getTime();
-			snapshot.homework = list
-				.filter((a) => !a.done || a.deadline.getTime() >= today)
-				.sort((a, b) => a.deadline.getTime() - b.deadline.getTime())
-				.map(toHomework);
+			snapshot.homework = await toHomeworkWithLessonFiles(
+				session,
+				list
+					.filter((a) => !a.done || a.deadline.getTime() >= today)
+					.sort((a, b) => a.deadline.getTime() - b.deadline.getTime()),
+				warnings,
+			);
 		} catch (e) {
 			warnings.push(`Devoirs indisponibles : ${(e as Error).message}`);
 		}
