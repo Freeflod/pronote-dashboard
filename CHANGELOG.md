@@ -2,6 +2,12 @@
 
 Format : [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/).
 
+## 0.8.0 — 2026-11-29
+
+### Ajouté
+- Actualités de Pronote (informations et sondages) dans l'onglet Messages : liste, texte et pièces jointes. Pronote 2026 a changé leur format, le plugin sait de nouveau les lire. Vérifié en réel : lecture d'une information avec pièces jointes.
+- Depuis le tableau de bord, sur clic puis confirmation : accusé de réception d'une information (vérifié en réel), réponse à un sondage (pas encore vérifiée en réel) et réponse à une discussion d'un professeur.
+
 ## 0.7.3 — 2026-11-29
 
 ### Corrigé

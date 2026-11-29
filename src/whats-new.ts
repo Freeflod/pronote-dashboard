@@ -10,6 +10,13 @@ export interface NewsEntry {
 /** De la plus récente à la plus ancienne. */
 export const WHATS_NEW: NewsEntry[] = [
 	{
+		version: "0.8.0",
+		items: [
+			"Les informations et sondages de Pronote s'affichent de nouveau, avec leurs pièces jointes.",
+			"Vous pouvez accuser réception d'une information et répondre à un sondage ou à un professeur depuis le tableau de bord (un clic, puis une confirmation).",
+		],
+	},
+	{
 		version: "0.7.3",
 		items: ["Les devoirs s'affichent maintenant pour tous les élèves, avec les fichiers que le professeur y a joints."],
 	},
