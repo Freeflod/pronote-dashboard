@@ -2,6 +2,11 @@
 
 Format : [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/).
 
+## 0.7.3 — 2026-11-29
+
+### Corrigé
+- Compte élève sans l'onglet « Travail à faire » (Pronote répond « droits insuffisants ») : les devoirs et leurs fichiers sont lus depuis le cahier de texte. Vérifié en réel : les fichiers d'allemand apparaissent.
+
 ## 0.7.2 — 2026-11-29
 
 ### Corrigé

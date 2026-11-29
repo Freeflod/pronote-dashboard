@@ -14,6 +14,7 @@ import {
 	loginQrCode,
 	loginToken,
 	resource,
+	resourceAssignments,
 	resourcesFromWeek,
 	timetableFromIntervals,
 	translateToWeekNumber,
@@ -203,6 +204,32 @@ function toHomework(a: Assignment, extraFiles: AttachmentDTO[] = []): HomeworkDT
 }
 
 /**
+ * Devoirs des `weeksAhead` prochaines semaines. Certains comptes (élève de collège, p. ex.) n'ont pas l'onglet « Travail à faire » :
+ * Pronote répond « droits insuffisants ». Les devoirs se lisent alors dans les séances du cahier de texte qui en portent.
+ */
+async function assignmentsOf(session: SessionHandle, weeksAhead: number, weeksBack: number): Promise<Assignment[]> {
+	const week = translateToWeekNumber(new Date(), session.instance.firstMonday);
+	if (session.userResource.tabs.has(TabLocation.Assignments)) {
+		try {
+			return await assignmentsFromWeek(session, week, week + weeksAhead);
+		} catch {
+			// onglet refusé malgré tout : repli sur le cahier de texte
+		}
+	}
+	const today = startOfToday().getTime();
+	const end = today + 7 * 24 * 3600 * 1000 * (weeksAhead + 1);
+	const lessons = await resourcesFromWeek(session, Math.max(1, week - Math.max(2, weeksBack)), week + 1);
+	const byId = new Map<string, Assignment>();
+	for (const r of lessons) {
+		if (!r.haveAssignment || (r.assignmentDeadline && r.assignmentDeadline.getTime() < today)) continue;
+		for (const a of await resourceAssignments(session, r.id)) {
+			if (a.deadline.getTime() >= today && a.deadline.getTime() <= end) byId.set(a.id, a);
+		}
+	}
+	return [...byId.values()];
+}
+
+/**
  * Pronote range souvent les fichiers d'un devoir dans la séance du cahier de texte qui le porte (`resourceID`),
  * pas dans le devoir : on les rattache au devoir. Une séance illisible n'enlève rien (le devoir reste affiché).
  */
@@ -366,8 +393,7 @@ export class PronoteClient {
 
 	/** Devoirs de la semaine courante à `weeksAhead` semaines plus tard, par échéance. */
 	async fetchHomework(session: SessionHandle, weeksAhead: number): Promise<HomeworkDTO[]> {
-		const week = translateToWeekNumber(new Date(), session.instance.firstMonday);
-		const list = await assignmentsFromWeek(session, week, week + weeksAhead);
+		const list = await assignmentsOf(session, weeksAhead, 2);
 		return toHomeworkWithLessonFiles(session, list.sort((a, b) => a.deadline.getTime() - b.deadline.getTime()));
 	}
 
@@ -511,7 +537,7 @@ export class PronoteClient {
 		};
 
 		if (s.sections.homework) try {
-			const list = await assignmentsFromWeek(session, week, week + s.weeksAhead);
+			const list = await assignmentsOf(session, s.weeksAhead, s.weeksBack);
 			const today = startOfToday().getTime();
 			snapshot.homework = await toHomeworkWithLessonFiles(
 				session,
