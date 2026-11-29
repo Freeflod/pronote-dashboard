@@ -2,6 +2,11 @@
 
 Format : [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/).
 
+## 0.7.1 — 2026-11-29
+
+### Corrigé
+- Les fichiers rangés par Pronote dans la séance liée à un devoir s'affichent avec ce devoir et dans les ressources ; une seule copie est écrite dans le coffre.
+
 ## 0.7.0 — 2026-11-17
 
 ### Ajouté
