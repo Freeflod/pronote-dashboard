@@ -1,6 +1,6 @@
 {
   "name": "pronote-dashboard",
-  "version": "0.7.0",
+  "version": "0.7.1",
   "description": "Plugin Obsidian : tableau de bord Pronote (devoirs, cahier de texte, notes) et synchronisation des cours en notes Markdown.",
   "main": "main.js",
   "scripts": {
