@@ -819,6 +819,32 @@
 	border-left: 2px solid var(--pronote-rule);
 }
 
+.pronote-reply,
+.pronote-send {
+	margin-top: var(--size-4-2);
+}
+.pronote-reply-input {
+	display: block;
+	width: 100%;
+	box-sizing: border-box;
+	margin-bottom: var(--size-4-2);
+}
+.pronote-survey-question {
+	margin: var(--size-4-2) 0;
+	padding: var(--size-4-2);
+	border: 1px solid var(--pronote-rule);
+}
+.pronote-survey-choice {
+	display: flex;
+	align-items: center;
+	gap: var(--size-4-2);
+	min-height: 32px;
+}
+.pronote-survey-other {
+	width: 100%;
+	box-sizing: border-box;
+}
+
 /* Mobile : cibles tactiles agrandies */
 .is-mobile .pronote-tab,
 .is-mobile .pronote-toggle,

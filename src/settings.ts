@@ -207,7 +207,7 @@ export class PronoteSettingTab extends PluginSettingTab {
 						control: { type: "toggle", key: "display.lessonContents" },
 					},
 					{ name: "Ressources", desc: "Fichiers et liens des devoirs et des séances.", control: { type: "toggle", key: "display.resources" } },
-					{ name: "Messages", desc: "Discussions et messages non lus. Désactivé : Pronote n'est pas interrogé pour eux.", control: { type: "toggle", key: "display.messages" } },
+					{ name: "Messages", desc: "Discussions, actualités et non lus. Désactivé : Pronote n'est pas interrogé pour eux.", control: { type: "toggle", key: "display.messages" } },
 					{
 						name: "Semaines de devoirs à venir",
 						control: { type: "slider", key: "weeksAhead", min: 1, max: 8, step: 1 },

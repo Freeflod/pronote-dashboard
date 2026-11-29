@@ -1,18 +1,25 @@
 import { requestUrl } from "obsidian";
 import {
 	AttachmentKind,
+	NewsQuestionKind,
 	GradeKind,
 	TabLocation,
 	assignmentsFromWeek,
 	assignmentStatus,
 	createSessionHandle,
 	discussionMessages,
+	discussionSendMessage,
 	discussions,
 	evaluations,
 	gradesOverview,
 	loginCredentials,
 	loginQrCode,
 	loginToken,
+	news,
+	newsInformationAcknowledge,
+	newsQuestionLocalMutate,
+	newsRead,
+	newsSurveySend,
 	resource,
 	resourceAssignments,
 	resourcesFromWeek,
@@ -23,6 +30,9 @@ import {
 	type Evaluation,
 	type Grade,
 	type GradeValue,
+	type NewsInformation,
+	type NewsQuestion,
+	type NewsSurvey,
 	type Period,
 	type RefreshInformation,
 	type SessionHandle,
@@ -45,6 +55,7 @@ import type {
 } from "./types";
 import { messageOptions } from "./message-options.ts";
 import { discussionKey } from "./keys.ts";
+import { replyProblem, replyToHtml, surveyProblem, type SurveyAnswerDTO, type SurveyQuestionDTO } from "./survey.ts";
 import { formatPoints, friendlyName, htmlToMarkdown, limitHtml, startOfToday } from "./util";
 
 export interface CollectOptions {
@@ -173,6 +184,29 @@ export interface MessageDTO {
 	files: AttachmentDTO[];
 }
 
+/** Une actualité Pronote (information ou sondage) : seul `read` bouge, à l'ouverture explicite (PD-010). */
+export interface NewsDTO {
+	id: string;
+	kind: "information" | "survey";
+	title: string;
+	category: string;
+	author: string;
+	date: string;
+	read: boolean;
+	/** Information : Pronote attend un accusé de réception (le plugin ne l'envoie pas). */
+	needsAcknowledgement: boolean;
+}
+
+export interface NewsContentDTO {
+	/** Texte converti par htmlToMarkdown (sondage : énoncés, sans les questions à réponse). */
+	text: string;
+	files: AttachmentDTO[];
+	/** Sondage : questions auxquelles on peut répondre (vide pour une information). */
+	questions: SurveyQuestionDTO[];
+	/** Information : accusé de réception attendu et pas encore envoyé. */
+	needsAcknowledgement: boolean;
+}
+
 export interface TimetableEntryDTO {
 	id: string;
 	kind: "lesson" | "activity" | "detention";
@@ -263,6 +297,78 @@ function toLesson(r: Awaited<ReturnType<typeof resourcesFromWeek>>[number]): Les
 			category: c.categoryText,
 			files: c.files.map(toAttachment),
 		})),
+	};
+}
+
+type NewsEntry = NewsInformation | NewsSurvey;
+
+function toNews(n: NewsEntry): NewsDTO {
+	return {
+		id: n.id,
+		kind: n.is,
+		title: n.title?.trim() || n.category.name,
+		category: n.category.name,
+		author: n.author,
+		date: n.creationDate.toISOString(),
+		read: n.read,
+		needsAcknowledgement: n.is === "information" && n.needToAcknowledge && !n.acknowledged,
+	};
+}
+
+/** `news()` avec un message clair : PRONOTE 2026 a changé la forme des actualités, Pawnote plante alors sur un champ absent. */
+async function readNewsList(session: SessionHandle): ReturnType<typeof news> {
+	try {
+		return await news(session);
+	} catch (e) {
+		if (e instanceof TypeError) throw new Error("Actualités illisibles : Pronote a changé leur format (Pawnote-LTS à mettre à jour).");
+		throw e;
+	}
+}
+
+/** Ajouté au build (`scripts/pawnote-patch.ts`, PD-020) : PRONOTE 2026 ne met plus questions, contenu ni pièces jointes dans la liste. */
+function hasDetailLoader(item: NewsEntry): item is NewsEntry & { loadDetail: () => Promise<void>; allQuestions?: NewsQuestion[] } {
+	return "loadDetail" in item && typeof item.loadDetail === "function";
+}
+
+/** L'actualité avec son contenu (requête de détail : lecture seule, ne marque rien comme lu). */
+async function findNews(session: SessionHandle, id: string): Promise<NewsEntry> {
+	const item = (await readNewsList(session)).items.find((n) => n.id === id);
+	if (!item) throw new Error("Actualité introuvable.");
+	if (hasDetailLoader(item)) {
+		try {
+			await item.loadDetail();
+		} catch {
+			throw new Error("Contenu de l'actualité illisible : Pronote a refusé la demande de détail.");
+		}
+	}
+	return item;
+}
+
+/** Type de réponse attendu par une question, ou `undefined` pour un simple énoncé. */
+function surveyKind(q: NewsQuestion): SurveyQuestionDTO["kind"] | undefined {
+	switch (q.kind) {
+		case NewsQuestionKind.TextInput:
+			return "input";
+		case NewsQuestionKind.UniqueChoice:
+			return "single";
+		case NewsQuestionKind.MultipleChoice:
+			return "multiple";
+		default:
+			return undefined;
+	}
+}
+
+function toSurveyQuestion(q: NewsQuestion): SurveyQuestionDTO {
+	return {
+		id: q.id,
+		title: q.title,
+		content: htmlToMarkdown(q.content),
+		kind: surveyKind(q) ?? "input",
+		required: q.shouldAnswer,
+		maxChoices: q.shouldRespectMaximumChoices ? q.maximumChoices : 0,
+		maxLength: q.maximumLength,
+		choices: [...q.choices].sort((a, b) => a.position - b.position).map((c) => ({ position: c.position, label: c.value, isTextInput: c.isTextInput })),
+		answered: q.answered,
 	};
 }
 
@@ -451,6 +557,73 @@ export class PronoteClient {
 	async fetchDiscussions(session: SessionHandle): Promise<DiscussionDTO[]> {
 		const list = await discussions(session);
 		return list.items.map(toDiscussion);
+	}
+
+	/** Liste des actualités, les plus récentes d'abord. Ne lit rien : rien n'est marqué comme lu. */
+	async fetchNews(session: SessionHandle): Promise<NewsDTO[]> {
+		const list = await readNewsList(session);
+		return list.items.map(toNews).sort((a, b) => b.date.localeCompare(a.date));
+	}
+
+	/** Ouvre une actualité : la marque comme lue (ouverture explicite). Aucune autre écriture. */
+	async readNews(session: SessionHandle, id: string): Promise<NewsContentDTO> {
+		const item = await findNews(session, id);
+		if (!item.read) await newsRead(session, item, true);
+		if (item.is === "information") {
+			// PRONOTE 2026 : une information peut avoir plusieurs blocs (questions) ; Pawnote n'expose que le premier.
+			const blocks = hasDetailLoader(item) && item.allQuestions && item.allQuestions.length > 1 ? item.allQuestions : [item.question];
+			const text = blocks.length > 1 ? blocks.map((q) => [q.title, htmlToMarkdown(q.content)].filter(Boolean).join("\n\n")).join("\n\n") : htmlToMarkdown(item.content);
+			return { text, files: blocks.flatMap((q) => q.attachments.map(toAttachment)), questions: [], needsAcknowledgement: item.needToAcknowledge && !item.acknowledged };
+		}
+		const questions = [...item.questions].sort((a, b) => a.position - b.position);
+		const asked = questions.filter((q) => surveyKind(q));
+		return {
+			text: questions.filter((q) => !surveyKind(q)).map((q) => [q.title, htmlToMarkdown(q.content)].filter(Boolean).join("\n\n")).join("\n\n"),
+			files: questions.flatMap((q) => q.attachments.map(toAttachment)),
+			questions: asked.map(toSurveyQuestion),
+			needsAcknowledgement: false,
+		};
+	}
+
+	/** Écriture : accusé de réception d'une information, sur clic confirmé de l'utilisateur. */
+	async acknowledgeNews(session: SessionHandle, id: string): Promise<void> {
+		const item = await findNews(session, id);
+		if (item.is !== "information") throw new Error("Cette actualité n'attend pas d'accusé de réception.");
+		if (!item.needToAcknowledge || item.acknowledged) return;
+		await newsInformationAcknowledge(session, item, true);
+	}
+
+	/** Écriture : réponse à un sondage, sur clic confirmé. Revalide côté client, refuse un sondage déjà répondu. */
+	async answerSurvey(session: SessionHandle, id: string, answers: SurveyAnswerDTO[]): Promise<void> {
+		const item = await findNews(session, id);
+		if (item.is !== "survey") throw new Error("Cette actualité n'est pas un sondage.");
+		const asked = item.questions.filter((q) => surveyKind(q));
+		if (asked.length === 0 || asked.every((q) => q.answered)) throw new Error("Ce sondage a déjà reçu une réponse.");
+		const problem = surveyProblem(asked.map(toSurveyQuestion), answers);
+		if (problem) throw new Error(problem);
+		for (const q of asked) {
+			const a = answers.find((x) => x.questionId === q.id);
+			if (!a) continue;
+			if (surveyKind(q) === "input") newsQuestionLocalMutate(q, a.text?.trim() ?? "");
+			else newsQuestionLocalMutate(q, a.selected ?? [], a.text?.trim());
+		}
+		await newsSurveySend(session, item, true);
+	}
+
+	/**
+	 * Écriture : réponse à une discussion, sur clic confirmé. Jamais à tous les participants : `includeParentsAndStudents` reste faux.
+	 * `id` est le `DiscussionDTO.id`.
+	 */
+	async replyMessage(session: SessionHandle, id: string, text: string): Promise<void> {
+		const problem = replyProblem(text);
+		if (problem) throw new Error(problem);
+		const list = await discussions(session);
+		const discussion = list.items.find((d) => keyOfDiscussion(d) === id);
+		if (!discussion) throw new Error("Discussion introuvable.");
+		if (discussion.closed) throw new Error("Cette discussion est fermée.");
+		const res = await discussionMessages(session, discussion, false);
+		if (res.sendAction === undefined) throw new Error("Pronote n'autorise pas de répondre dans cette discussion.");
+		await discussionSendMessage(session, discussion, replyToHtml(text), false);
 	}
 
 	/**

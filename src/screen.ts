@@ -25,7 +25,9 @@ import {
 	type Tab,
 	type UpcomingTest,
 } from "./blocks.ts";
-import type { DiscussionDTO, MessageDTO, TimetableEntryDTO } from "./client.ts";
+import type { SessionHandle } from "@blockshub/pawnote-lts";
+import { replyProblem, surveyProblem, type SurveyAnswerDTO, type SurveyQuestionDTO } from "./survey.ts";
+import type { DiscussionDTO, MessageDTO, NewsContentDTO, NewsDTO, TimetableEntryDTO } from "./client.ts";
 import type { BlockSpec, RefreshOutcome, TabTask } from "./data/repository.ts";
 import {
 	MAX_FAILURES,
@@ -69,6 +71,7 @@ export const VIEW_TYPE = "pronote-screen";
 
 const PANEL_ID = "pronote-tabpanel";
 
+type NewsView = { kind: "loading" } | { kind: "error"; message: string } | { kind: "ready"; content: NewsContentDTO };
 type MessageView = { kind: "loading" } | { kind: "error"; message: string } | { kind: "ready"; messages: MessageDTO[] };
 
 interface Panel {
@@ -79,8 +82,18 @@ interface Panel {
 	timetable: BlockState<TimetableEntryDTO[]>;
 	lessons: BlockState<LessonDTO[]>;
 	discussions: BlockState<DiscussionDTO[]>;
+	news: BlockState<NewsDTO[]>;
+	newsViews: Map<string, NewsView>;
 	results: BlockState<ResultsDTO>;
 	messages: Map<string, MessageView>;
+	/** Brouillons de réponses aux messages (clé de discussion) : gardés tant que l'écran vit. */
+	drafts: Map<string, string>;
+	/** Brouillons de réponses de sondage : id d'actualité -> id de question -> réponse. */
+	surveyDrafts: Map<string, Map<string, SurveyAnswerDTO>>;
+	/** Envois en attente de confirmation, en cours, et leur dernier résultat. */
+	confirming: Set<string>;
+	sending: Set<string>;
+	notices: Map<string, { ok: boolean; text: string }>;
 	started: boolean;
 	/** Un rafraîchissement de l'onglet est en cours : on n'en lance pas un second. */
 	refreshing: boolean;
@@ -283,8 +296,15 @@ export class PronoteScreen extends ItemView {
 				timetable: { kind: "loading" },
 				lessons: { kind: "loading" },
 				discussions: { kind: "loading" },
+				news: { kind: "loading" },
+				newsViews: new Map(),
 				results: { kind: "loading" },
 				messages: new Map(),
+				drafts: new Map(),
+				surveyDrafts: new Map(),
+				confirming: new Set(),
+				sending: new Set(),
+				notices: new Map(),
 				started: false,
 				refreshing: false,
 				open: new Map(),
@@ -422,7 +442,7 @@ export class PronoteScreen extends ItemView {
 		const panel = this.panels.get(this.selected);
 		if (!panel || !panel.started || panel.refreshing) return false;
 		const blocks: BlockState<unknown>[] = [panel.homework, panel.timetable, panel.lessons];
-		if (this.plugin.sections.messages) blocks.push(panel.discussions);
+		if (this.plugin.sections.messages) blocks.push(panel.discussions, panel.news);
 		if (this.plugin.sections.grades) blocks.push(panel.results);
 		const stamps = blocks.map(fetchedAtOf);
 		if (stamps.some((s) => s === undefined)) return true;
@@ -477,12 +497,17 @@ export class PronoteScreen extends ItemView {
 			fetch: (s) => client.fetchDiscussions(s),
 			isEmpty: isEmptyList,
 		};
+		const news: BlockSpec<NewsDTO[]> = {
+			id: "news",
+			fetch: (s) => client.fetchNews(s),
+			isEmpty: isEmptyList,
+		};
 		const results: BlockSpec<ResultsDTO> = {
 			id: "results",
 			fetch: async (s) => mergeResults(await client.fetchResults(s), panel ? dataOf(panel.results) : undefined),
 			isEmpty: isEmptyResults,
 		};
-		return { homework, timetable, lessons, discussions, results };
+		return { homework, timetable, lessons, discussions, news, results };
 	}
 
 	/** Un bloc seul : cache frais = aucune connexion ; `force` après une écriture (case « fait », message ouvert). */
@@ -544,7 +569,10 @@ export class PronoteScreen extends ItemView {
 			this.task(panel, specs.timetable, (s) => (panel.timetable = s)),
 			this.task(panel, specs.lessons, (s) => (panel.lessons = s)),
 		];
-		if (this.plugin.sections.messages) tasks.push(this.task(panel, specs.discussions, (s) => (panel.discussions = s)));
+		if (this.plugin.sections.messages) {
+			tasks.push(this.task(panel, specs.discussions, (s) => (panel.discussions = s)));
+			tasks.push(this.task(panel, specs.news, (s) => (panel.news = s)));
+		}
 		if (this.plugin.sections.grades) tasks.push(this.task(panel, specs.results, (s) => (panel.results = s)));
 		let outcome: RefreshOutcome = "failed";
 		try {
@@ -724,9 +752,24 @@ export class PronoteScreen extends ItemView {
 				},
 				renderData: (body, items) => this.renderMessages(body, panel, items),
 			});
+			this.block(panel, "news", {
+				title: "Actualités",
+				emptyLabel: "Aucune actualité.",
+				emptyHint: "aucune actualité",
+				variant: "panel",
+				startCollapsed: true,
+				state: mapState(panel.news, (d) => d, isEmptyList),
+				hint: (items) => {
+					const unread = items.filter((n) => !n.read).length;
+					return unread > 0 ? `${unread} non lu${unread > 1 ? "s" : ""}` : plural(items.length, "actualité");
+				},
+				renderData: (body, items) => this.renderNews(body, panel, items),
+			});
 		} else {
-			panel.blocks.get("messages")?.remove();
-			panel.blocks.delete("messages");
+			for (const id of ["messages", "news"]) {
+				panel.blocks.get(id)?.remove();
+				panel.blocks.delete(id);
+			}
 		}
 		if (this.plugin.sections.grades) {
 			this.block(panel, "results", {
@@ -923,9 +966,214 @@ export class PronoteScreen extends ItemView {
 					msg.createEl("p", { cls: "pronote-muted", text: [m.author, frDate(m.date)].filter((x): x is string => !!x).join(" · ") });
 					renderRichParagraph(msg, m.text, "pronote-text");
 				}
+				if (!d.closed) this.renderReply(row, panel, d);
 			}
 		}
 		body.createEl("p", { cls: "pronote-muted", text: "Ouvrir un message le marque comme lu dans Pronote." });
+	}
+
+	/** Zone de réponse à une discussion ouverte. Réponse à l'expéditeur seulement, jamais à tous les participants. */
+	private renderReply(row: HTMLElement, panel: Panel, d: DiscussionDTO): void {
+		const key = `reply|${d.id}`;
+		const box = row.createDiv({ cls: "pronote-reply" });
+		const area = box.createEl("textarea", {
+			cls: "pronote-reply-input",
+			attr: { rows: "3", "aria-label": `Répondre : ${d.subject}`, placeholder: "Ta réponse…", "data-focus": `reply-${d.id}` },
+		});
+		area.value = panel.drafts.get(d.id) ?? "";
+		area.disabled = panel.sending.has(key);
+		area.addEventListener("input", () => panel.drafts.set(d.id, area.value));
+		this.sendControl(box, panel, key, {
+			label: "Répondre",
+			summary: `Envoyer cette réponse à ${d.creator ?? "l'expéditeur"} ?`,
+			problem: () => replyProblem(panel.drafts.get(d.id) ?? ""),
+			run: (session) => this.plugin.client.replyMessage(session, d.id, panel.drafts.get(d.id) ?? ""),
+			done: () => {
+				panel.drafts.delete(d.id);
+				panel.messages.delete(d.id);
+				void this.pump(panel, this.specs().discussions, (s) => (panel.discussions = s), true, true);
+			},
+		});
+		this.showNotice(box, panel, key);
+	}
+
+	/** Questions d'un sondage : champs natifs, réponses gardées en brouillon jusqu'à l'envoi confirmé. */
+	private renderSurvey(parent: HTMLElement, panel: Panel, n: NewsDTO, questions: SurveyQuestionDTO[]): void {
+		const key = `survey|${n.id}`;
+		if (questions.every((q) => q.answered)) {
+			parent.createEl("p", { cls: "pronote-muted", text: "Sondage déjà répondu." });
+			return;
+		}
+		let drafts = panel.surveyDrafts.get(n.id);
+		if (!drafts) {
+			drafts = new Map();
+			panel.surveyDrafts.set(n.id, drafts);
+		}
+		const mine = drafts;
+		const answer = (q: SurveyQuestionDTO): SurveyAnswerDTO => {
+			let a = mine.get(q.id);
+			if (!a) {
+				a = { questionId: q.id };
+				mine.set(q.id, a);
+			}
+			return a;
+		};
+		const locked = panel.sending.has(key);
+		for (const q of questions) {
+			const set = parent.createEl("fieldset", { cls: "pronote-survey-question" });
+			set.disabled = locked;
+			set.createEl("legend", { text: `${q.title}${q.required ? " *" : ""}` });
+			if (q.content) renderRichParagraph(set, q.content, "pronote-text");
+			if (q.kind === "input") {
+				const input = set.createEl("textarea", { cls: "pronote-reply-input", attr: { rows: "2", "aria-label": q.title } });
+				input.value = answer(q).text ?? "";
+				input.addEventListener("input", () => (answer(q).text = input.value));
+				continue;
+			}
+			const group = `${n.id}-${q.id}`;
+			for (const c of q.choices) {
+				const label = set.createEl("label", { cls: "pronote-survey-choice" });
+				const box = label.createEl("input", { attr: { type: q.kind === "single" ? "radio" : "checkbox", name: group } });
+				box.checked = answer(q).selected?.includes(c.position) ?? false;
+				box.addEventListener("change", () => {
+					const a = answer(q);
+					const rest = (a.selected ?? []).filter((p) => p !== c.position);
+					a.selected = q.kind === "single" ? (box.checked ? [c.position] : []) : box.checked ? [...rest, c.position] : rest;
+				});
+				label.createSpan({ text: c.label });
+			}
+			if (q.choices.some((c) => c.isTextInput)) {
+				const other = set.createEl("input", { cls: "pronote-survey-other", attr: { type: "text", "aria-label": `Précision : ${q.title}` } });
+				other.value = answer(q).text ?? "";
+				other.addEventListener("input", () => (answer(q).text = other.value));
+			}
+		}
+		const all = (): SurveyAnswerDTO[] => questions.map((q) => answer(q));
+		this.sendControl(parent, panel, key, {
+			label: "Envoyer mes réponses",
+			summary: "Envoyer ces réponses au sondage ? Elles ne pourront plus être modifiées ici.",
+			problem: () => surveyProblem(questions, all()),
+			run: (session) => this.plugin.client.answerSurvey(session, n.id, all()),
+			done: () => {
+				panel.surveyDrafts.delete(n.id);
+				this.reloadNews(panel, n.id);
+			},
+		});
+	}
+
+	/** Après une écriture : l'actualité est relue (état à jour) puis la liste rechargée. */
+	private reloadNews(panel: Panel, id: string): void {
+		panel.newsViews.delete(id);
+		void this.pump(panel, this.specs().news, (s) => (panel.news = s), true, true);
+	}
+
+	private showNotice(parent: HTMLElement, panel: Panel, key: string): void {
+		const n = panel.notices.get(key);
+		if (n) parent.createEl("p", { cls: n.ok ? "pronote-muted" : "pronote-error", text: n.text, attr: { role: n.ok ? "status" : "alert" } });
+	}
+
+	/**
+	 * Bouton d'écriture vers Pronote avec confirmation intégrée : rien ne part au premier clic.
+	 * Hors ligne : désactivé. `problem` dit pourquoi l'envoi est impossible (affiché, rien n'est envoyé).
+	 */
+	private sendControl(
+		parent: HTMLElement,
+		panel: Panel,
+		key: string,
+		o: { label: string; summary: string; problem: () => string | undefined; run: (session: SessionHandle) => Promise<void>; done: () => void },
+	): void {
+		const row = parent.createDiv({ cls: "pronote-send" });
+		if (panel.sending.has(key)) {
+			row.createEl("p", { cls: "pronote-muted", text: "Envoi…" });
+			return;
+		}
+		if (panel.confirming.has(key)) {
+			row.createEl("p", { text: o.summary });
+			const yes = row.createEl("button", { cls: "pronote-button-plain", text: "Confirmer l'envoi", attr: { type: "button" } });
+			const no = row.createEl("button", { cls: "pronote-button-plain", text: "Annuler", attr: { type: "button" } });
+			no.addEventListener("click", () => {
+				panel.confirming.delete(key);
+				this.renderPanel(panel);
+			});
+			yes.addEventListener("click", () => void this.confirmSend(panel, key, o));
+			return;
+		}
+		const go = row.createEl("button", { cls: "pronote-button-plain", text: o.label, attr: { type: "button" } });
+		if (!this.plugin.repository?.isOnline()) {
+			go.disabled = true;
+			row.createEl("p", { cls: "pronote-muted", text: "Hors ligne : envoi impossible." });
+			return;
+		}
+		go.addEventListener("click", () => {
+			const problem = o.problem();
+			panel.notices.delete(key);
+			if (problem) panel.notices.set(key, { ok: false, text: problem });
+			else panel.confirming.add(key);
+			this.renderPanel(panel);
+		});
+	}
+
+	private async confirmSend(
+		panel: Panel,
+		key: string,
+		o: { run: (session: SessionHandle) => Promise<void>; done: () => void },
+	): Promise<void> {
+		panel.confirming.delete(key);
+		panel.sending.add(key);
+		panel.notices.delete(key);
+		this.renderPanel(panel);
+		let ok = false;
+		try {
+			await this.plugin.runFor(panel.tab.key, (session) => o.run(session));
+			ok = true;
+			panel.notices.set(key, { ok: true, text: "Envoyé." });
+		} catch (e) {
+			panel.notices.set(key, { ok: false, text: `Envoi impossible : ${e instanceof Error ? e.message : String(e)}` });
+		}
+		panel.sending.delete(key);
+		this.renderPanel(panel);
+		if (ok) o.done();
+	}
+
+	private renderNews(body: HTMLElement, panel: Panel, items: NewsDTO[]): void {
+		for (const n of items) {
+			const row = body.createDiv({ cls: `pronote-mail${n.read ? "" : " is-unread"}` });
+			const top = row.createDiv({ cls: "pronote-mail-meta pronote-muted" });
+			top.createSpan({ text: [n.author, frDate(n.date)].filter(Boolean).join(" · ") });
+			if (!n.read) top.createSpan({ cls: "pronote-mail-unread", text: "non lu" });
+			row.createEl("p", { cls: "pronote-mail-subject", text: `${n.kind === "survey" ? "Sondage : " : ""}${n.title}` });
+			const view = panel.newsViews.get(n.id);
+			if (!view) {
+				const open = row.createEl("button", {
+					cls: "pronote-button-plain",
+					text: "Ouvrir l'actualité",
+					attr: { type: "button", "aria-label": `Ouvrir l'actualité : ${n.title}`, "data-focus": `open-news-${n.id}` },
+				});
+				open.addEventListener("click", () => void this.openNews(panel, n));
+			} else if (view.kind === "loading") {
+				row.createEl("p", { cls: "pronote-muted", text: "Ouverture…" });
+			} else if (view.kind === "error") {
+				row.createEl("p", { cls: "pronote-error", text: `Erreur : ${view.message}` });
+			} else {
+				const msg = row.createDiv({ cls: "pronote-message" });
+				renderRichParagraph(msg, view.content.text, "pronote-text");
+				this.attachments(msg, panel, `news|${n.id}`, view.content.files);
+				if (view.content.needsAcknowledgement) {
+					msg.createEl("p", { cls: "pronote-muted", text: "Pronote demande un accusé de réception." });
+					this.sendControl(msg, panel, `ack|${n.id}`, {
+						label: "J'ai pris connaissance",
+						summary: "Envoyer l'accusé de réception à l'établissement ?",
+						problem: () => undefined,
+						run: (session) => this.plugin.client.acknowledgeNews(session, n.id),
+						done: () => this.reloadNews(panel, n.id),
+					});
+				}
+				if (view.content.questions.length > 0) this.renderSurvey(msg, panel, n, view.content.questions);
+				this.showNotice(msg, panel, `survey|${n.id}`);
+				this.showNotice(msg, panel, `ack|${n.id}`);
+			}
+		}
+		body.createEl("p", { cls: "pronote-muted", text: "Ouvrir une actualité la marque comme lue dans Pronote." });
 	}
 
 	/** Lien de la barre du haut : messages non lus du compte affiché, ou « Aucun nouveau message ». */
@@ -1002,5 +1250,23 @@ export class PronoteScreen extends ItemView {
 		}
 		this.renderPanel(panel);
 		void this.pump(panel, this.specs().discussions, (s) => (panel.discussions = s), true, true);
+	}
+
+	/** Ouverture explicite d'une actualité (la marque comme lue dans Pronote), comme `openMessage`. */
+	private async openNews(panel: Panel, n: NewsDTO): Promise<void> {
+		if (!this.plugin.repository?.isOnline()) {
+			this.announce("Hors ligne : impossible d'ouvrir l'actualité.");
+			return;
+		}
+		panel.newsViews.set(n.id, { kind: "loading" });
+		this.renderPanel(panel);
+		try {
+			const content = await this.plugin.runFor(panel.tab.key, (session) => this.plugin.client.readNews(session, n.id));
+			panel.newsViews.set(n.id, { kind: "ready", content });
+		} catch (e) {
+			panel.newsViews.set(n.id, { kind: "error", message: e instanceof Error ? e.message : String(e) });
+		}
+		this.renderPanel(panel);
+		void this.pump(panel, this.specs().news, (s) => (panel.news = s), true, true);
 	}
 }
