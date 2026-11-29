@@ -19,6 +19,7 @@ Les décisions en vigueur qui expliquent **pourquoi** le plugin est fait ainsi, 
 | [PD-017](0017-minimatch-11-par-overrides-pour-deux-outils-de-develo.md) | `minimatch` 11 par `overrides` pour deux outils de développement |
 | [PD-018](0018-photo-de-l-eleve-lue-dans-la-reponse-des-parametres.md) | Photo de l'élève lue dans la réponse « paramètres de l'utilisateur » |
 | [PD-019](0019-html-de-pronote-garde-dans-le-cache-pour-l-ecran.md) | HTML de Pronote gardé dans le cache pour l'écran, Markdown pour le coffre |
+| [PD-020](0020-actualites-et-reponses-depuis-le-tableau-de-bord.md) | Actualités Pronote et réponses depuis le tableau de bord |
 
 ## Écrire un ADR
 
