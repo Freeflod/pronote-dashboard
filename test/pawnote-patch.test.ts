@@ -214,8 +214,10 @@ void test("actualités : la saisie envoie `E: 2` seulement avec des questions (a
 	const fn: unknown = runInThisContext(code);
 	if (typeof fn !== "function") throw new Error("Fragment de saisie invalide.");
 	type Item = { E?: number; estPublic: boolean; listeQuestions: { E: number; reponse: { E: number } }[] };
+	const genre = (): unknown => (fn as (s: unknown, i: unknown[], q: unknown) => { genreSaisie?: unknown })({ id: "A1", public: { G: 4 } }, [], { InformationText: 0, TextInput: 1 }).genreSaisie;
 	const save = (questions: unknown[]): Item => (fn as (s: unknown, i: unknown[], q: unknown) => { listeActualites: Item[] })({ id: "A1", title: "T", public: { G: 4 } }, questions, { InformationText: 0, TextInput: 1 }).listeActualites[0] ?? { estPublic: false, listeQuestions: [] };
 	const question = { id: "Q1", fullTitle: "Q", kind: 0, answerID: "7" };
+	assert.equal(genre(), 0);
 	const withQuestion = save([question]);
 	assert.equal(withQuestion.E, 2);
 	assert.equal(withQuestion.estPublic, true);

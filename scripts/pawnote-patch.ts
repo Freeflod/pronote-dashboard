@@ -62,7 +62,7 @@ export const NEWS_DETAIL_REPLACE =
 	",bt=e=>{const[s,t]=e.NbrHeures";
 
 /**
- * Quatrième correctif (PD-020) : la saisie (accusé de réception, sondage) de Pronote web envoie l'état
+ * Quatrième correctif (PD-020) : la saisie envoie aussi `genreSaisie: 0` (saisie d'actualité, valeur lue dans Pronote web ; sans lui le serveur répond sans erreur mais n'enregistre ni « lu » ni accusé : mesuré sur le compte réel). La saisie (accusé de réception, sondage) de Pronote web envoie l'état
  * « modification » (`E: 2`) sur l'actualité, chaque question et sa réponse, et `estPublic` ; Pawnote-LTS
  * les omet. Mesuré sur la capture d'un accusé de réception réel (noms et types seulement).
  *
@@ -72,7 +72,7 @@ export const NEWS_DETAIL_REPLACE =
  * réponse n'est jamais converti, c'est la valeur reçue ; la réponse elle-même part dans `valeurReponse`.
  */
 export const NEWS_SAVE_ITEM_FIND = "listeActualites:[{N:s.id,L:s.title??\"\",genrePublic:s.public.G,public:s.public,validationDirecte:!0,listeQuestions:i.map(e=>({N:e.id,L:e.fullTitle,genreReponse:e.kind,reponse:{N:parseInt(e.answerID),Actif:!0,";
-export const NEWS_SAVE_ITEM_REPLACE = "listeActualites:[{N:s.id,L:s.title??\"\",...i.length?{E:2}:{},genrePublic:s.public.G,public:s.public,estPublic:!0,validationDirecte:!0,listeQuestions:i.map(e=>({N:e.id,L:e.fullTitle,E:2,genreReponse:e.kind,reponse:{N:e.kind===q.InformationText?parseInt(e.answerID):e.answerID,E:2,Actif:!0,";
+export const NEWS_SAVE_ITEM_REPLACE = "genreSaisie:0,listeActualites:[{N:s.id,L:s.title??\"\",...i.length?{E:2}:{},genrePublic:s.public.G,public:s.public,estPublic:!0,validationDirecte:!0,listeQuestions:i.map(e=>({N:e.id,L:e.fullTitle,E:2,genreReponse:e.kind,reponse:{N:e.kind===q.InformationText?parseInt(e.answerID):e.answerID,E:2,Actif:!0,";
 
 /**
  * Cinquième correctif (PD-020), mesuré sur la réponse réelle à un sondage : Pronote web n'envoie que les
