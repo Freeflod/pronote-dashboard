@@ -210,11 +210,11 @@ void test("actualités : élément de liste sans questions (PRONOTE 2026) décod
 
 void test("actualités : la saisie envoie `E: 2` seulement avec des questions (accusé, sondage), pas pour un simple « lu »", () => {
 	// Le fragment s'arrête au milieu de l'objet de réponse : on le ferme, puis on l'évalue avec `s` (actualité) et `i` (questions).
-	const code = `(function (s, i) { return ({ ${NEWS_SAVE_ITEM_REPLACE}}}))}] }); })`;
+	const code = `(function (s, i, q) { return ({ ${NEWS_SAVE_ITEM_REPLACE}}}))}] }); })`;
 	const fn: unknown = runInThisContext(code);
 	if (typeof fn !== "function") throw new Error("Fragment de saisie invalide.");
 	type Item = { E?: number; estPublic: boolean; listeQuestions: { E: number; reponse: { E: number } }[] };
-	const save = (questions: unknown[]): Item => (fn as (s: unknown, i: unknown[]) => { listeActualites: Item[] })({ id: "A1", title: "T", public: { G: 4 } }, questions).listeActualites[0] ?? { estPublic: false, listeQuestions: [] };
+	const save = (questions: unknown[]): Item => (fn as (s: unknown, i: unknown[], q: unknown) => { listeActualites: Item[] })({ id: "A1", title: "T", public: { G: 4 } }, questions, { InformationText: 0, TextInput: 1 }).listeActualites[0] ?? { estPublic: false, listeQuestions: [] };
 	const question = { id: "Q1", fullTitle: "Q", kind: 0, answerID: "7" };
 	const withQuestion = save([question]);
 	assert.equal(withQuestion.E, 2);
@@ -241,4 +241,20 @@ void test("actualités : un sondage n'envoie que les questions qui attendent une
 	const survey = { is: "survey", questions: [{ id: "enonce", shouldAnswer: false }, { id: "Q2", shouldAnswer: true }, { id: "Q3", shouldAnswer: true }] };
 	assert.deepEqual(pick(survey).map((q) => q.id), ["Q2", "Q3"]);
 	assert.deepEqual(pick({ is: "information", question: { id: "I1" } }).map((q) => q.id), ["I1"]);
+});
+
+void test("actualités : `reponse.N` est un nombre pour l'accusé d'une information, la valeur reçue pour un sondage", () => {
+	const fn: unknown = runInThisContext(`(function (s, i, q) { return ({ ${NEWS_SAVE_ITEM_REPLACE}}}))}] }); })`);
+	if (typeof fn !== "function") throw new Error("Fragment de saisie invalide.");
+	const answerN = (kind: number, answerID: string): unknown => {
+		const sent = (fn as (s: unknown, i: unknown[], q: unknown) => { listeActualites: { listeQuestions: { reponse: { N: unknown } }[] }[] })(
+			{ id: "A1", public: { G: 4 } },
+			[{ id: "Q1", fullTitle: "Q", kind, answerID, choices: [], selectedAnswers: [] }],
+			{ InformationText: 0, TextInput: 1 },
+		);
+		return sent.listeActualites[0]?.listeQuestions[0]?.reponse.N;
+	};
+	assert.strictEqual(answerN(0, "12"), 12);
+	assert.strictEqual(answerN(2, "12"), "12");
+	assert.strictEqual(answerN(2, "abc"), "abc");
 });
