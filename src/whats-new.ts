@@ -10,6 +10,10 @@ export interface NewsEntry {
 /** De la plus récente à la plus ancienne. */
 export const WHATS_NEW: NewsEntry[] = [
 	{
+		version: "0.8.1",
+		items: ["Dans les actualités, « marquer comme lu » et l'accusé de réception sont maintenant bien enregistrés par Pronote."],
+	},
+	{
 		version: "0.8.0",
 		items: [
 			"Les informations et sondages de Pronote s'affichent de nouveau, avec leurs pièces jointes.",
