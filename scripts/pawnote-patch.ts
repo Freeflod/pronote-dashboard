@@ -65,9 +65,14 @@ export const NEWS_DETAIL_REPLACE =
  * Quatrième correctif (PD-020) : la saisie (accusé de réception, sondage) de Pronote web envoie l'état
  * « modification » (`E: 2`) sur l'actualité, chaque question et sa réponse, et `estPublic` ; Pawnote-LTS
  * les omet. Mesuré sur la capture d'un accusé de réception réel (noms et types seulement).
+ *
+ * `reponse.N` : nombre pour l'accusé d'une information (type 0, mesuré : `parseInt`), valeur reçue du
+ * serveur, donc texte, pour un sondage (mesuré sur la réponse réelle à un sondage). Règle lue dans Pronote web 2026.2 (démonstration publique) : pour une saisie
+ * d'actualité, `_serialiserListeQuestions` fait `reponse.toJSON()` puis `copieToJSON()` : le numéro de la
+ * réponse n'est jamais converti, c'est la valeur reçue ; la réponse elle-même part dans `valeurReponse`.
  */
 export const NEWS_SAVE_ITEM_FIND = "listeActualites:[{N:s.id,L:s.title??\"\",genrePublic:s.public.G,public:s.public,validationDirecte:!0,listeQuestions:i.map(e=>({N:e.id,L:e.fullTitle,genreReponse:e.kind,reponse:{N:parseInt(e.answerID),Actif:!0,";
-export const NEWS_SAVE_ITEM_REPLACE = "listeActualites:[{N:s.id,L:s.title??\"\",...i.length?{E:2}:{},genrePublic:s.public.G,public:s.public,estPublic:!0,validationDirecte:!0,listeQuestions:i.map(e=>({N:e.id,L:e.fullTitle,E:2,genreReponse:e.kind,reponse:{N:parseInt(e.answerID),E:2,Actif:!0,";
+export const NEWS_SAVE_ITEM_REPLACE = "listeActualites:[{N:s.id,L:s.title??\"\",...i.length?{E:2}:{},genrePublic:s.public.G,public:s.public,estPublic:!0,validationDirecte:!0,listeQuestions:i.map(e=>({N:e.id,L:e.fullTitle,E:2,genreReponse:e.kind,reponse:{N:e.kind===q.InformationText?parseInt(e.answerID):e.answerID,E:2,Actif:!0,";
 
 /**
  * Cinquième correctif (PD-020), mesuré sur la réponse réelle à un sondage : Pronote web n'envoie que les
