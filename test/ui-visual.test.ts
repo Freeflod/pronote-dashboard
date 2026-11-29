@@ -55,3 +55,11 @@ void test("addDays : jour AAAA-MM-JJ plus N, passage de mois", () => {
 	assert.equal(addDays("2026-11-28", 5), "2026-12-03");
 	assert.equal(addDays("2026-11-09", 0), "2026-11-09");
 });
+
+void test("lastSeen : une séance à venir n'est pas « vue en cours »", () => {
+	const lessons = [
+		lesson("Allemand", "2026-11-20T08:00:00.000Z", [{ text: "Passé", files: [] }]),
+		lesson("Allemand", "2026-12-03T08:00:00.000Z", [{ text: "À venir", files: [] }]),
+	];
+	assert.equal(lastSeen(lessons, "Allemand", new Date("2026-11-29T12:00:00Z"))?.summary, "Passé");
+});

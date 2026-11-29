@@ -411,10 +411,10 @@ export class PronoteClient {
 			.sort((a, b) => a.start.localeCompare(b.start));
 	}
 
-	/** Contenus de séance (cahier de texte) des `weeksBack` dernières semaines. */
+	/** Contenus de séance (cahier de texte) des `weeksBack` dernières semaines et de la semaine suivante (les professeurs déposent à l'avance). */
 	async fetchLessonContents(session: SessionHandle, weeksBack: number): Promise<LessonDTO[]> {
 		const week = translateToWeekNumber(new Date(), session.instance.firstMonday);
-		const list = await resourcesFromWeek(session, Math.max(1, week - weeksBack), week);
+		const list = await resourcesFromWeek(session, Math.max(1, week - weeksBack), week + 1);
 		return list
 			.filter((r) => r.contents.length > 0)
 			.sort((a, b) => b.startDate.getTime() - a.startDate.getTime())
@@ -525,7 +525,7 @@ export class PronoteClient {
 		}
 
 		if (s.sections.lessons) try {
-			const list = await resourcesFromWeek(session, Math.max(1, week - s.weeksBack), week);
+			const list = await resourcesFromWeek(session, Math.max(1, week - s.weeksBack), week + 1);
 			snapshot.lessons = list
 				.filter((r) => r.contents.length > 0)
 				.sort((a, b) => b.startDate.getTime() - a.startDate.getTime())

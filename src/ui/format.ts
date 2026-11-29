@@ -192,9 +192,10 @@ export interface SeenInClass {
 const SUMMARY_MAX = 90;
 
 /** Contenu de la séance la plus récente de la matière qui en porte un (pour « Vu en cours »). */
-export function lastSeen(lessons: LessonDTO[], subject: string): SeenInClass | undefined {
+export function lastSeen(lessons: LessonDTO[], subject: string, now: Date = new Date()): SeenInClass | undefined {
+	const nowIso = now.toISOString();
 	const withContent = lessons
-		.filter((l) => l.subject === subject)
+		.filter((l) => l.subject === subject && l.start <= nowIso) // une séance à venir n'est pas encore « vue »
 		.map((l) => ({ l, paragraphs: l.contents.flatMap((c) => [c.title, c.text]).filter((t): t is string => !!t && t.trim() !== "") }))
 		.filter((x) => x.paragraphs.length > 0)
 		.sort((a, b) => b.l.start.localeCompare(a.l.start));
