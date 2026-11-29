@@ -2,6 +2,11 @@
 
 Format : [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/).
 
+## 0.7.2 — 2026-11-29
+
+### Corrigé
+- Les fichiers déposés sur une séance de la semaine suivante s'affichent (le cahier de texte est lu jusqu'à la semaine prochaine) ; « Vu en cours » ignore les séances à venir.
+
 ## 0.7.1 — 2026-11-29
 
 ### Corrigé

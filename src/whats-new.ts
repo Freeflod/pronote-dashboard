@@ -10,6 +10,10 @@ export interface NewsEntry {
 /** De la plus récente à la plus ancienne. */
 export const WHATS_NEW: NewsEntry[] = [
 	{
+		version: "0.7.2",
+		items: ["Les fichiers que le professeur dépose à l'avance pour le prochain cours s'affichent maintenant."],
+	},
+	{
 		version: "0.7.1",
 		items: ["Les fichiers que le professeur joint à un devoir s'affichent enfin avec ce devoir, et dans les ressources."],
 	},
