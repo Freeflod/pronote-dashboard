@@ -2,6 +2,12 @@
 
 Format : [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/).
 
+## 0.8.1 — 2026-11-29
+
+### Corrigé
+- Actualités : « marquer comme lu », l'accusé de réception et la réponse à un sondage n'étaient pas enregistrés par Pronote (le serveur répondait sans erreur). Corrigé et vérifié en réel pour « lu ».
+- Accusé de réception d'une information : l'identifiant de la réponse est envoyé en nombre, comme le fait Pronote web ; pour un sondage, tel que reçu.
+
 ## 0.8.0 — 2026-11-29
 
 ### Ajouté
